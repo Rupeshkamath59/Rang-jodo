@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rang Jodo</title>
+<meta name="claude:search" content="A block puzzle game in Hinglish. Drag coloured shapes onto a nine by nine board and fill rows or columns to clear them and score points.">
+<style>
+:root{--bg:#fdf1f4;--board:#f3d9e2;--cell:#fff9fa;--ink:#4a1942;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#241022;--board:#3a1c37;--cell:#4b2747;--ink:#fbe4ee;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#241022;--board:#3a1c37;--cell:#4b2747;--ink:#fbe4ee;color-scheme:dark}
+*{box-sizing:border-box}
+:root{--k0:#e0447c;--k1:#f29f05;--k2:#1a9e8f;--k3:#6c5ce7;--k4:#3b8bd9}
+body{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;align-items:flex-start;gap:0 16px}
+#shop{width:min(94vw,220px);margin:10px 0;padding:12px;background:var(--board);border-radius:14px}
+#shop button,#ad button{display:block;width:100%;margin-top:8px;padding:10px;font:inherit;font-weight:700;color:var(--ink);background:var(--cell);border:2px solid var(--ink);border-radius:10px}
+#ad:not([hidden]){position:fixed;inset:0;display:grid;place-content:center;padding:24px;background:var(--bg);z-index:5}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:ui-rounded,system-ui,sans-serif;text-align:center;user-select:none;-webkit-user-select:none}
+main{width:min(94vw,420px,62vh);min-width:270px;margin:0;padding:10px 0}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{margin:0;font-size:1.5rem}
+#board{display:grid;grid-template-columns:repeat(9,1fr);gap:2px;background:var(--board);padding:4px;border-radius:14px;margin-top:8px;touch-action:none}
+#board i{aspect-ratio:1;border-radius:50% 12%;background:var(--cell)}
+#tray{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.slot{height:106px;display:grid;place-content:center;background:none;border:2px solid transparent;border-radius:12px;touch-action:none;padding:0;cursor:grab}
+.slot.sel{border-color:var(--ink)}
+.p{display:grid;gap:2px;pointer-events:none}
+.p i{width:18px;height:18px;border-radius:50% 12%}
+#msg{min-height:1.4em;margin:8px 0}
+#again,#snd,#swap{margin:3px;font:inherit;font-weight:700;padding:10px 20px;border-radius:30px;border:2px solid var(--ink);background:var(--board);color:var(--ink)}
+@media (min-aspect-ratio:1/1){
+body{flex-wrap:nowrap;align-items:center;height:100vh;overflow:hidden}
+main{width:auto;min-width:0;display:grid;grid-template-columns:min(86vh,52vw) 110px;column-gap:8px;padding:0}
+header,#msg{grid-column:1/-1;margin:0}
+h1{font-size:1.1rem}
+#tray{grid-template-columns:1fr;margin:0;align-content:center}
+.slot{height:min(27vh,110px)}
+#shop{width:min(26vw,220px);margin:0;padding:8px}
+#shop button{margin:4px 0 0;padding:6px;width:100%}
+#note{display:none}
+}
+</style>
+<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
+</head>
+<body>
+<main>
+<header><h1>Rang Jodo</h1><div>Score <b id="s">0</b>, Best <b id="b">0</b></div></header>
+<div id="board"></div>
+<div id="tray"></div>
+<p id="msg" aria-live="polite"></p>
+</main>
+<aside id="shop">
+<b>Ads dekho, coins kamao</b>
+<div>🪙 <b id="coins">0</b></div>
+<button id="watch">📺 Ad dekho, +20 🪙</button>
+<button id="swap">🔄 Blocks badlo (🪙20)</button>
+<button id="again">Naya game</button>
+<button id="snd" aria-pressed="true">Sound: On</button>
+
+<p id="note" aria-live="polite">Har saaf line par 5 🪙 milte hain.</p>
+</aside>
+
+<script>
+const $=id=>document.getElementById(id),N=9;
+const COL=[0,1,2,3,4].map(i=>`var(--k${i})`);
+const SHAPES=['#','##','#/#','###','#/#/#','####','#/#/#/#','##/##','##/#.','##/.#','#./##','.#/##','###/.#.','.#./###','##./.##','.##/##.','###/#..','###/..#','###/###/###'].map(s=>s.split('/').flatMap((r,y)=>[...r].map((c,x)=>c=='#'?[x,y]:null).filter(Boolean)));
+let grid,hand,score,sel=null,drag=null,best=0;
+try{best=+localStorage.getItem('rangBest')||0}catch(e){}
+const cells=[...Array(N*N)].map(()=>$('board').appendChild(document.createElement('i')));
+const size=p=>[Math.max(...p.map(c=>c[0]))+1,Math.max(...p.map(c=>c[1]))+1];
+const fits=(p,x,y)=>p.every(([a,b])=>x+a>=0&&y+b>=0&&x+a<N&&y+b<N&&!grid[(y+b)*N+x+a]);
+const anywhere=p=>grid.some((_,i)=>fits(p,i%N,i/N|0));
+function deal(){hand=[0,1,2].map(()=>({p:SHAPES[Math.random()*SHAPES.length|0],c:COL[Math.random()*COL.length|0]}))}
+function paint(){cells.forEach((e,i)=>{e.style.background=grid[i]||'';e.style.opacity=1})}
+function render(){
+  paint();$('s').textContent=score;$('b').textContent=best;$('tray').innerHTML='';
+  hand.forEach((h,i)=>{
+    const b=document.createElement('button');b.className='slot'+(sel===i?' sel':'');
+    b.setAttribute('aria-label','Block '+(i+1));
+    if(h){
+      const d=document.createElement('div');d.className='p';
+      d.style.gridTemplateColumns=`repeat(${size(h.p)[0]},18px)`;
+      h.p.forEach(([x,y])=>{const c=document.createElement('i');c.style.cssText=`grid-area:${y+1}/${x+1};background:${h.c}`;d.appendChild(c)});
+      b.appendChild(d);
+      if(!anywhere(h.p))b.style.opacity=.35;
+      b.onpointerdown=e=>{sel=i;drag={sx:e.clientX,sy:e.clientY,moved:false,at:null};document.querySelectorAll('.slot').forEach(s=>s.classList.toggle('sel',s===b))};
+    }
+    $('tray').appendChild(b);
+  });
+}
+function spot(e,lift){
+  const r=$('board').getBoundingClientRect(),u=r.width/N,[w,h]=size(hand[sel].p);
+  return [Math.round((e.clientX-r.left)/u-w/2),Math.round((e.clientY-lift-r.top)/u-h/2)];
+}
+function ghost(at){
+  paint();
+  if(at&&fits(hand[sel].p,...at))hand[sel].p.forEach(([a,b])=>{const c=cells[(at[1]+b)*N+at[0]+a];c.style.background=hand[sel].c;c.style.opacity=.55});
+}
+let ac=null,on=true;
+function play(notes,type='triangle'){
+  if(!on)return;
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+    notes.forEach((f,i)=>{
+      const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.09;
+      o.type=type;o.frequency.value=f;
+      g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+.15);
+      o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.16);
+    });
+  }catch(e){}
+}
+$('snd').onclick=()=>{on=!on;$('snd').textContent='Sound: '+(on?'On':'Off');$('snd').setAttribute('aria-pressed',on);play([660])};
+function place([x,y]){
+  const h=hand[sel];if(!fits(h.p,x,y))return;
+  h.p.forEach(([a,b])=>grid[(y+b)*N+x+a]=h.c);
+  const lines=[];
+  for(let i=0;i<N;i++){
+    const row=[...Array(N)].map((_,j)=>i*N+j),col=[...Array(N)].map((_,j)=>j*N+i);
+    [row,col].forEach(l=>{if(l.every(k=>grid[k]))lines.push(l)});
+  }
+  lines.flat().forEach(k=>grid[k]=0);
+  score+=h.p.length+lines.length*lines.length*10;
+  if(score>best){best=score;try{localStorage.setItem('rangBest',best)}catch(e){}}
+  if(lines.length){wallet.coins+=lines.length*5;shop()}
+  hand[sel]=null;sel=null;
+  if(hand.every(v=>!v))deal();
+  $('msg').textContent=lines.length>1?lines.length+' lines ek saath! Kamaal!':lines.length?'Line saaf!':'';
+  if(!hand.some(v=>v&&anywhere(v.p)))$('msg').textContent='Jagah khatam! Final score: '+score;
+  if(!hand.some(v=>v&&anywhere(v.p))){gp(false);play([330,262,196,131],'sawtooth')}
+  else if(lines.length)play([523,659,784,1047].slice(0,2+lines.length));
+  else play([220]);
+  render();
+}
+addEventListener('pointermove',e=>{
+  if(!drag||sel===null)return;
+  if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>10)drag.moved=true;
+  if(drag.moved){drag.at=spot(e,e.pointerType=='touch'?60:0);ghost(drag.at)}
+});
+addEventListener('pointerup',()=>{
+  if(!drag)return;
+  const d=drag;drag=null;
+  if(d.moved&&sel!==null){if(d.at&&fits(hand[sel].p,...d.at))place(d.at);else paint()}
+});
+addEventListener('pointercancel',()=>{drag=null;paint()});
+$('board').onclick=e=>{if(sel!==null&&hand[sel])place(spot(e,0))};
+function start(){grid=Array(N*N).fill(0);score=0;sel=null;$('msg').textContent='Block ko kheench kar board par rakho.';deal();render()}
+$('again').onclick=start;
+let wallet={coins:0},adTimer=null;
+try{wallet=Object.assign(wallet,JSON.parse(localStorage.getItem('rangWallet')))}catch(e){}
+function shop(){
+  try{localStorage.setItem('rangWallet',JSON.stringify(wallet))}catch(e){}
+  $('coins').textContent=wallet.coins;
+}
+const sdk=window.PokiSDK;let ready=false,playing=false,busy=false;
+const gp=v=>{if(ready&&v!==playing){playing=v;v?sdk.gameplayStart():sdk.gameplayStop()}};
+const done=()=>{ready=true;sdk.gameLoadingFinished()};
+if(sdk)sdk.init().then(done).catch(done);
+addEventListener('pointerdown',e=>{if(!busy&&e.target.closest('#board,#tray')&&hand.some(v=>v&&anywhere(v.p)))gp(true)},true);
+addEventListener('keydown',e=>{if([' ','ArrowUp','ArrowDown'].includes(e.key))e.preventDefault()});
+addEventListener('wheel',e=>e.preventDefault(),{passive:false});
+async function ad(type){
+  if(!ready||busy)return false;
+  gp(false);busy=true;const was=on;on=false;document.body.inert=true;
+  let ok=false;
+  try{ok=await sdk[type]()}catch(e){}
+  on=was;busy=false;document.body.inert=false;return ok;
+}
+$('watch').onclick=async()=>{
+  const ok=await ad('rewardedBreak');
+  if(ok){wallet.coins+=20;shop()}
+  $('msg').textContent=ok?'+20 coins mile!':'Ad abhi available nahi hai.';
+};
+$('again').onclick=async()=>{if(busy)return;await ad('commercialBreak');start()};
+$('swap').onclick=()=>{
+  if(wallet.coins<20){$('msg').textContent='20 coins chahiye. Video ad dekh kar coins lo.';return}
+  wallet.coins-=20;sel=null;drag=null;deal();render();shop();play([440,660]);
+  $('msg').textContent=hand.some(v=>anywhere(v.p))?'Naye blocks aa gaye!':'Ye bhi fit nahi hote. Dobara badlo ya naya game.';
+};
+shop();
+start();
+</script>
+</body>
+</html>
